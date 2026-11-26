@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>睡眠品質・安静時心拍数 フィットネス スコア</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <div class="max-w-2xl mx-auto px-4 py-8">
+    <h1 class="text-3xl font-bold text-center text-teal-700 mb-2">フィットネス スコア</h1>
+    <p class="text-center text-gray-500 mb-8">睡眠・心拍数から総合スコアとVO2max推定値を算出</p>
+
+    <div class="bg-white rounded-xl shadow p-6 mb-6">
+      <div class="grid grid-cols-2 gap-4 mb-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-600 mb-1" for="sleepH">睡眠時間 (時間)</label>
+          <input id="sleepH" type="number" min="0" max="12" step="0.5" placeholder="例: 7.5"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-300"
+            aria-label="睡眠時間を入力">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-600 mb-1" for="sleepQ">睡眠の質 (1-5)</label>
+          <input id="sleepQ" type="number" min="1" max="5" placeholder="例: 4"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-300"
+            aria-label="睡眠の質を1から5で入力">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-600 mb-1" for="restHR">安静時心拍数 (bpm)</label>
+          <input id="restHR" type="number" min="30" max="120" placeholder="例: 65"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-300"
+            aria-label="安静時心拍数をbpmで入力">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-600 mb-1" for="exerciseDays">運動日数/週</label>
+          <input id="exerciseDays" type="number" min="0" max="7" placeholder="例: 3"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-300"
+            aria-label="週の運動日数を入力">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-600 mb-1" for="age">年齢</label>
+          <input id="age" type="number" min="10" max="100" placeholder="例: 35"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-300"
+            aria-label="年齢を入力">
+        </div>
+      </div>
+      <button id="calcBtn" aria-label="フィットネススコアを計算する"
+        class="w-full bg-teal-600 text-white py-3 rounded-lg font-bold hover:bg-teal-700 transition">スコア計算</button>
+    </div>
+
+    <div id="resultArea" class="hidden bg-white rounded-xl shadow p-6 mb-6">
+      <div class="text-center mb-6">
+        <div id="scoreCircle" class="inline-flex items-center justify-center w-32 h-32 rounded-full border-8 border-teal-400 mb-2">
+          <span id="scoreVal" class="text-4xl font-bold text-teal-700"></span>
+        </div>
+        <p class="text-gray-500 text-sm">総合フィットネススコア（0-100）</p>
+        <p id="vo2max" class="text-lg font-bold text-purple-700 mt-2"></p>
+      </div>
+      <div id="scoreBreakdown" class="grid grid-cols-2 gap-3 mb-4"></div>
+    </div>
+
+    <div class="bg-white rounded-xl shadow p-6 mb-6">
+      <h2 class="text-lg font-bold text-gray-700 mb-3">7日間トレンド</h2>
+      <canvas id="trendChart" width="560" height="160" class="w-full" aria-label="7日間のフィットネススコアグラフ"></canvas>
+    </div>
+
+    <div class="flex justify-end mb-4">
+      <button id="clearHistBtn" aria-label="履歴をクリアする"
+        class="text-sm text-gray-400 hover:text-red-500 underline">履歴クリア</button>
+    </div>
+  </div>
+
+  <script>
+    function loadHistory() {
+      try { return JSON.parse(localStorage.getItem('fitnessHistory') || '[]'); } catch { return []; }
+    }
+    function saveHistory(h) { localStorage.setItem('fitnessHistory', JSON.stringify(h)); }
+
+    function calcScore(sleepH, sleepQ, restHR, exerciseDays) {
+      let score = 0;
+      // Sleep duration (max 30pts): ideal 7-9h
+      const sleepScore = sleepH >= 7 && sleepH <= 9 ? 30 : sleepH >= 6 ? 20 : sleepH >= 5 ? 10 : 5;
+      // Sleep quality (max 20pts)
+      const qualScore = (sleepQ / 5) * 20;
+      // Resting HR (max 30pts): lower is better
+      const hrScore = restHR <= 50 ? 30 : restHR <= 60 ? 25 : restHR <= 70 ? 18 : restHR <= 80 ? 10 : 5;
+      // Exercise days (max 20pts)
+      const exScore = Math.min(exerciseDays / 5, 1) * 20;
+      score = Math.round(sleepScore + qualScore + hrScore + exScore);
+      return { total: Math.min(100, score), sleepScore: Math.round(sleepScore), qualScore: Math.round(qualScore), hrScore, exScore: Math.round(exScore) };
+    }
+
+    function drawTrendChart() {
+      const history = loadHistory().slice(-7);
+      const canvas = document.getElementById('trendChart');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      if (history.length < 2) {
+        ctx.fillStyle = '#9ca3af';
+        ctx.font = '14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('記録が2件以上になるとグラフが表示されます', W / 2, H / 2);
+        return;
+      }
+      const pad = { top: 20, bottom: 30, left: 30, right: 10 };
+      const gW = W - pad.left - pad.right;
+      const gH = H - pad.top - pad.bottom;
+      ctx.strokeStyle = '#e5e7eb';
+      ctx.lineWidth = 1;
+      [0, 25, 50, 75, 100].forEach(v => {
+        const y = pad.top + gH - (v / 100) * gH;
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+        ctx.fillStyle = '#9ca3af'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+        ctx.fillText(v, pad.left - 2, y + 3);
+      });
+      ctx.strokeStyle = '#14b8a6'; ctx.lineWidth = 2;
+      ctx.beginPath();
+      history.forEach((entry, i) => {
+        const x = pad.left + (i / (history.length - 1)) * gW;
+        const y = pad.top + gH - (entry.score / 100) * gH;
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      history.forEach((entry, i) => {
+        const x = pad.left + (i / (history.length - 1)) * gW;
+        const y = pad.top + gH - (entry.score / 100) * gH;
+        ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = '#14b8a6'; ctx.fill();
+        ctx.fillStyle = '#374151'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(entry.score, x, y - 8);
+      });
+    }
+
+    document.getElementById('calcBtn').addEventListener('click', () => {
+      const sleepH = parseFloat(document.getElementById('sleepH').value);
+      const sleepQ = parseInt(document.getElementById('sleepQ').value);
+      const restHR = parseInt(document.getElementById('restHR').value);
+      const exerciseDays = parseInt(document.getElementById('exerciseDays').value);
+      const age = parseInt(document.getElementById('age').value);
+      if ([sleepH, sleepQ, restHR, exerciseDays, age].some(isNaN)) {
+        alert('全ての項目を入力してください'); return;
+      }
+      const result = calcScore(sleepH, sleepQ, restHR, exerciseDays);
+      const maxHR = 220 - age;
+      const vo2max = (15.3 * (maxHR / restHR)).toFixed(1);
+
+      document.getElementById('scoreVal').textContent = result.total;
+      document.getElementById('vo2max').textContent = 'VO2max推定: ' + vo2max + ' mL/kg/min';
+      document.getElementById('resultArea').classList.remove('hidden');
+
+      const breakdown = document.getElementById('scoreBreakdown');
+      breakdown.innerHTML = '';
+      const items = [
+        { label: '睡眠時間', val: result.sleepScore, max: 30 },
+        { label: '睡眠の質', val: result.qualScore, max: 20 },
+        { label: '安静時心拍', val: result.hrScore, max: 30 },
+        { label: '運動習慣', val: result.exScore, max: 20 },
+      ];
+      items.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'bg-teal-50 rounded-lg p-3';
+        const label = document.createElement('p');
+        label.className = 'text-xs text-gray-500 mb-1';
+        label.textContent = item.label;
+        const val = document.createElement('p');
+        val.className = 'font-bold text-teal-700 text-lg';
+        val.textContent = item.val + ' / ' + item.max;
+        card.appendChild(label); card.appendChild(val);
+        breakdown.appendChild(card);
+      });
+
+      const history = loadHistory();
+      history.push({ date: new Date().toLocaleDateString('ja-JP'), score: result.total });
+      if (history.length > 7) history.splice(0, history.length - 7);
+      saveHistory(history);
+      drawTrendChart();
+    });
+
+    document.getElementById('clearHistBtn').addEventListener('click', () => {
+      localStorage.removeItem('fitnessHistory');
+      drawTrendChart();
+    });
+
+    drawTrendChart();
+  </script>
+</body>
+</html>
